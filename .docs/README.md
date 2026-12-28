@@ -702,6 +702,9 @@ services:
   - App\Doctrine\Subscribers\AuditSubscriber
 ```
 
+> [!NOTE]
+> Subscribers are created lazily if `getSubscribedEvents()` returns a constant list. If the list is empty or not available without the constructor (or the service type is only an interface), the subscriber is created together with the event manager. A subscriber that depends on `EntityManager` must therefore return a constant list, otherwise it ends with a circular dependency.
+
 Example event subscriber:
 
 ```php

@@ -12,10 +12,12 @@ use Doctrine\ORM\Proxy\ProxyFactory;
 use Doctrine\ORM\Tools\ResolveTargetEntityListener;
 use Doctrine\Persistence\Mapping\Driver\MappingDriverChain;
 use Nette\DI\CompilerExtension;
+use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
 use Nette\DI\Helpers;
-use Nettrine\DBAL\DI\Helpers\SmartStatement;
 use Nettrine\ORM\DI\Helpers\BuilderMan;
+use Nettrine\ORM\DI\Helpers\MappingHelper;
+use Nettrine\ORM\DI\Helpers\SmartStatement;
 use Nettrine\ORM\DI\OrmExtension;
 use Nettrine\ORM\Exception\LogicalException;
 
@@ -24,6 +26,9 @@ use Nettrine\ORM\Exception\LogicalException;
  */
 class ManagerPass extends AbstractPass
 {
+
+	/** @var array<string, string> */
+	private array $resolveTargetEntities = [];
 
 	public function __construct(
 		CompilerExtension $extension,
@@ -36,6 +41,7 @@ class ManagerPass extends AbstractPass
 	public function loadPassConfiguration(): void
 	{
 		$config = $this->getConfig();
+		$this->resolveTargetEntities = [];
 
 		// Configure managers
 		foreach ($config->managers as $managerName => $managerConfig) {
@@ -258,11 +264,22 @@ class ManagerPass extends AbstractPass
 
 		// TargetResolvers
 		if ($managerConfig->resolveTargetEntities !== []) {
-			$resolver = $builder->addDefinition($this->prefix('targetEntityResolver'))
-				->setType(ResolveTargetEntityListener::class)
-				->setAutowired(false);
+			// Resolver is shared, because all managers use the same event manager
+			if (!$builder->hasDefinition($this->prefix('targetEntityResolver'))) {
+				$builder->addDefinition($this->prefix('targetEntityResolver'))
+					->setType(ResolveTargetEntityListener::class)
+					->setAutowired(false);
+			}
+
+			$resolver = $builder->getDefinition($this->prefix('targetEntityResolver'));
+			assert($resolver instanceof ServiceDefinition);
 
 			foreach ($managerConfig->resolveTargetEntities as $name => $implementation) {
+				if (($this->resolveTargetEntities[$name] ?? $implementation) !== $implementation) {
+					throw new LogicalException(sprintf('Target entity "%s" is already resolved to "%s" by another manager.', $name, $this->resolveTargetEntities[$name]));
+				}
+
+				$this->resolveTargetEntities[$name] = $implementation;
 				$resolver->addSetup('addResolveTargetEntity', [$name, $implementation, []]);
 			}
 		}
@@ -276,15 +293,15 @@ class ManagerPass extends AbstractPass
 		// Mapping
 		foreach ($managerConfig->mapping as $mapping) {
 			if ($mapping->type === 'attributes') {
-				$mappingDriver->addSetup('addDriver', [
-					new Statement(AttributeDriver::class, [array_values($mapping->directories)]),
-					$mapping->namespace,
-				]);
+				MappingHelper::addDriver($mappingDriver, AttributeDriver::class, array_values($mapping->directories), $mapping->namespace);
 			} elseif ($mapping->type === 'xml') {
-				$mappingDriver->addSetup('addDriver', [
-					new Statement(SimplifiedXmlDriver::class, [array_combine($mapping->directories, array_fill(0, count($mapping->directories), $mapping->namespace)), $mapping->options->fileExtension, $mapping->options->xsdValidation]),
+				MappingHelper::addDriver(
+					$mappingDriver,
+					SimplifiedXmlDriver::class,
+					array_fill_keys($mapping->directories, $mapping->namespace),
 					$mapping->namespace,
-				]);
+					[$mapping->options->fileExtension, $mapping->options->xsdValidation]
+				);
 			} else {
 				throw new LogicalException(sprintf('Unknown mapping type "%s". Only attribute or xml is supported by default.', $mapping->type));
 			}

@@ -3,6 +3,7 @@
 use Contributte\Tester\Toolkit;
 use Contributte\Tester\Utils\ContainerBuilder;
 use Contributte\Tester\Utils\Neonkit;
+use Doctrine\ORM\Cache\DefaultCacheFactory;
 use Doctrine\ORM\EntityManager;
 use Nette\DI\Compiler;
 use Nette\DI\InvalidConfigurationException;
@@ -154,6 +155,13 @@ Toolkit::test(function (): void {
 	Assert::type(FilesystemAdapter::class, $entityManager->getConfiguration()->getMetadataCache());
 	Assert::type(FilesystemAdapter::class, $entityManager->getConfiguration()->getQueryCache());
 	Assert::type(FilesystemAdapter::class, $entityManager->getConfiguration()->getResultCache());
+
+	// Existing service is used
+	$cache = $container->getService('cache');
+	Assert::same($cache, $entityManager->getConfiguration()->getHydrationCache());
+	Assert::same($cache, $entityManager->getConfiguration()->getMetadataCache());
+	Assert::same($cache, $entityManager->getConfiguration()->getQueryCache());
+	Assert::same($cache, $entityManager->getConfiguration()->getResultCache());
 });
 
 // Default cache driver
@@ -296,4 +304,56 @@ Toolkit::test(function (): void {
 			})
 			->build();
 	}, InvalidConfigurationException::class, "Failed assertion #0 for item 'nettrine.orm › managers › default › defaultCache' with value 'Invalid'.");
+});
+
+// Second level cache uses existing services
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('nettrine.dbal', new DbalExtension());
+			$compiler->addExtension('nettrine.orm', new OrmExtension());
+			$compiler->addConfig([
+				'parameters' => [
+					'tempDir' => Tests::TEMP_PATH,
+				],
+			]);
+			$compiler->addConfig(Neonkit::load(
+				<<<'NEON'
+				nettrine.dbal:
+					connections:
+						default:
+							driver: pdo_sqlite
+							password: test
+							user: test
+							path: ":memory:"
+				nettrine.orm:
+					managers:
+						default:
+							connection: default
+							secondLevelCache:
+								enabled: true
+								cache: @cache
+								logger: @logger
+							mapping:
+								App:
+									type: attributes
+									directories: [app/Database]
+									namespace: App\Database
+
+				services:
+					cache: Symfony\Component\Cache\Adapter\ArrayAdapter
+					logger: Doctrine\ORM\Cache\Logging\StatisticsCacheLogger
+				NEON
+			));
+		})
+		->build();
+
+	/** @var EntityManager $entityManager */
+	$entityManager = $container->getService('nettrine.orm.managers.default.entityManager');
+	$cacheConfiguration = $entityManager->getConfiguration()->getSecondLevelCacheConfiguration();
+
+	Assert::same($container->getService('logger'), $cacheConfiguration->getCacheLogger());
+
+	$cacheItemPool = (new ReflectionProperty(DefaultCacheFactory::class, 'cacheItemPool'))->getValue($cacheConfiguration->getCacheFactory());
+	Assert::same($container->getService('cache'), $cacheItemPool);
 });
