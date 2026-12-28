@@ -25,17 +25,43 @@ class MappingHelper
 		return new self($extension);
 	}
 
+	/**
+	 * Chain driver holds only one driver per namespace, so paths of the same namespace are merged into one driver.
+	 *
+	 * @internal
+	 * @param class-string $driver
+	 * @param array<int|string, string> $paths
+	 * @param array<int, mixed> $options
+	 */
+	public static function addDriver(ServiceDefinition $chainDriver, string $driver, array $paths, string $namespace, array $options = []): void
+	{
+		foreach ($chainDriver->getSetup() as $setup) {
+			$statement = $setup->arguments[0] ?? null;
+
+			if (
+				$statement instanceof Statement
+				&& $statement->getEntity() === $driver
+				&& ($setup->arguments[1] ?? null) === $namespace
+				&& array_slice($statement->arguments, 1) === $options
+			) {
+				/** @var array<int|string, string> $current */
+				$current = $statement->arguments[0];
+				$statement->arguments[0] = array_is_list($paths) ? array_values(array_unique([...$current, ...$paths])) : $current + $paths;
+
+				return;
+			}
+		}
+
+		$chainDriver->addSetup('addDriver', [new Statement($driver, [$paths, ...$options]), $namespace]);
+	}
+
 	public function addAttribute(string $connection, string $namespace, string $path): self
 	{
 		if (!is_dir($path)) {
 			throw new LogicalException(sprintf('Given mapping path "%s" does not exist', $path));
 		}
 
-		$chainDriver = $this->getChainDriver($connection);
-		$chainDriver->addSetup('addDriver', [
-			new Statement(AttributeDriver::class, [[$path]]),
-			$namespace,
-		]);
+		self::addDriver($this->getChainDriver($connection), AttributeDriver::class, [$path], $namespace);
 
 		return $this;
 	}
@@ -46,11 +72,7 @@ class MappingHelper
 			throw new LogicalException(sprintf('Given mapping path "%s" does not exist', $path));
 		}
 
-		$chainDriver = $this->getChainDriver($connection);
-		$chainDriver->addSetup('addDriver', [
-			new Statement(SimplifiedXmlDriver::class, [[$path => $namespace]]),
-			$namespace,
-		]);
+		self::addDriver($this->getChainDriver($connection), SimplifiedXmlDriver::class, [$path => $namespace], $namespace, ['.orm.xml', true]);
 
 		return $this;
 	}

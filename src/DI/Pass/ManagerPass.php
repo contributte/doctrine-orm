@@ -17,6 +17,7 @@ use Nette\DI\Definitions\Statement;
 use Nette\DI\Helpers;
 use Nettrine\DBAL\DI\Helpers\SmartStatement;
 use Nettrine\ORM\DI\Helpers\BuilderMan;
+use Nettrine\ORM\DI\Helpers\MappingHelper;
 use Nettrine\ORM\DI\OrmExtension;
 use Nettrine\ORM\Exception\LogicalException;
 
@@ -292,15 +293,15 @@ class ManagerPass extends AbstractPass
 		// Mapping
 		foreach ($managerConfig->mapping as $mapping) {
 			if ($mapping->type === 'attributes') {
-				$mappingDriver->addSetup('addDriver', [
-					new Statement(AttributeDriver::class, [array_values($mapping->directories)]),
-					$mapping->namespace,
-				]);
+				MappingHelper::addDriver($mappingDriver, AttributeDriver::class, array_values($mapping->directories), $mapping->namespace);
 			} elseif ($mapping->type === 'xml') {
-				$mappingDriver->addSetup('addDriver', [
-					new Statement(SimplifiedXmlDriver::class, [array_combine($mapping->directories, array_fill(0, count($mapping->directories), $mapping->namespace)), $mapping->options->fileExtension, $mapping->options->xsdValidation]),
+				MappingHelper::addDriver(
+					$mappingDriver,
+					SimplifiedXmlDriver::class,
+					array_fill_keys($mapping->directories, $mapping->namespace),
 					$mapping->namespace,
-				]);
+					[$mapping->options->fileExtension, $mapping->options->xsdValidation]
+				);
 			} else {
 				throw new LogicalException(sprintf('Unknown mapping type "%s". Only attribute or xml is supported by default.', $mapping->type));
 			}

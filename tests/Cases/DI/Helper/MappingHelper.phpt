@@ -3,9 +3,13 @@
 use Contributte\Tester\Toolkit;
 use Contributte\Tester\Utils\ContainerBuilder;
 use Contributte\Tester\Utils\Neonkit;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
+use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\Persistence\Mapping\Driver\MappingDriverChain;
 use Nette\DI\Compiler;
 use Nette\DI\CompilerExtension;
+use Nette\DI\Definitions\ServiceDefinition;
+use Nette\DI\Definitions\Statement;
 use Nettrine\DBAL\DI\DbalExtension;
 use Nettrine\ORM\DI\Helpers\MappingHelper;
 use Nettrine\ORM\DI\OrmExtension;
@@ -198,4 +202,44 @@ Toolkit::test(function (): void {
 		->build();
 
 	Assert::true(true);
+});
+
+// Merge paths of the same driver, namespace and options
+Toolkit::test(function (): void {
+	$chainDriver = new ServiceDefinition();
+	$chainDriver->addSetup('setDefaultDriver', [new Statement(AttributeDriver::class, [['/app/Legacy']])]);
+
+	MappingHelper::addDriver($chainDriver, AttributeDriver::class, ['/app/Entity'], 'App\Entity');
+	MappingHelper::addDriver($chainDriver, AttributeDriver::class, ['/app/Entity', '/module/Entity'], 'App\Entity');
+	MappingHelper::addDriver($chainDriver, SimplifiedXmlDriver::class, ['/app/xml' => 'App\Model'], 'App\Model', ['.orm.xml', true]);
+	MappingHelper::addDriver($chainDriver, SimplifiedXmlDriver::class, ['/module/xml' => 'App\Model'], 'App\Model', ['.orm.xml', true]);
+
+	$setup = $chainDriver->getSetup();
+
+	Assert::count(3, $setup);
+	Assert::equal([new Statement(AttributeDriver::class, [['/app/Legacy']])], $setup[0]->arguments);
+	Assert::equal([new Statement(AttributeDriver::class, [['/app/Entity', '/module/Entity']]), 'App\Entity'], $setup[1]->arguments);
+	Assert::equal([
+		new Statement(SimplifiedXmlDriver::class, [['/app/xml' => 'App\Model', '/module/xml' => 'App\Model'], '.orm.xml', true]),
+		'App\Model',
+	], $setup[2]->arguments);
+});
+
+// Do not merge paths of different namespace, driver or options
+Toolkit::test(function (): void {
+	$chainDriver = new ServiceDefinition();
+
+	MappingHelper::addDriver($chainDriver, AttributeDriver::class, ['/app/Entity'], 'App\Entity');
+	MappingHelper::addDriver($chainDriver, AttributeDriver::class, ['/module/Entity'], 'Module\Entity');
+	MappingHelper::addDriver($chainDriver, SimplifiedXmlDriver::class, ['/app/xml' => 'App\Entity'], 'App\Entity', ['.orm.xml', true]);
+	MappingHelper::addDriver($chainDriver, SimplifiedXmlDriver::class, ['/app/dcm' => 'App\Entity'], 'App\Entity', ['.dcm.xml', true]);
+	MappingHelper::addDriver($chainDriver, SimplifiedXmlDriver::class, ['/app/raw' => 'App\Entity'], 'App\Entity', ['.orm.xml', false]);
+
+	Assert::equal([
+		[new Statement(AttributeDriver::class, [['/app/Entity']]), 'App\Entity'],
+		[new Statement(AttributeDriver::class, [['/module/Entity']]), 'Module\Entity'],
+		[new Statement(SimplifiedXmlDriver::class, [['/app/xml' => 'App\Entity'], '.orm.xml', true]), 'App\Entity'],
+		[new Statement(SimplifiedXmlDriver::class, [['/app/dcm' => 'App\Entity'], '.dcm.xml', true]), 'App\Entity'],
+		[new Statement(SimplifiedXmlDriver::class, [['/app/raw' => 'App\Entity'], '.orm.xml', false]), 'App\Entity'],
+	], array_map(fn (Statement $statement): array => $statement->arguments, $chainDriver->getSetup()));
 });
