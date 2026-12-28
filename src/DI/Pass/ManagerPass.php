@@ -15,9 +15,9 @@ use Nette\DI\CompilerExtension;
 use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
 use Nette\DI\Helpers;
-use Nettrine\DBAL\DI\Helpers\SmartStatement;
 use Nettrine\ORM\DI\Helpers\BuilderMan;
 use Nettrine\ORM\DI\Helpers\MappingHelper;
+use Nettrine\ORM\DI\Helpers\SmartStatement;
 use Nettrine\ORM\DI\OrmExtension;
 use Nettrine\ORM\Exception\LogicalException;
 

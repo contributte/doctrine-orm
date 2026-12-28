@@ -111,6 +111,11 @@ Toolkit::test(function (): void {
 	Assert::type(AnsiQuoteStrategy::class, $entityManager->getConfiguration()->getQuoteStrategy());
 	Assert::type(UnderscoreNamingStrategy::class, $entityManager->getConfiguration()->getNamingStrategy());
 	Assert::type(DefaultEntityListenerResolver::class, $entityManager->getConfiguration()->getEntityListenerResolver());
+
+	Assert::same($container->getService('repositoryFactory'), $entityManager->getConfiguration()->getRepositoryFactory());
+	Assert::same($container->getService('quoteStrategy'), $entityManager->getConfiguration()->getQuoteStrategy());
+	Assert::same($container->getService('namingStrategy'), $entityManager->getConfiguration()->getNamingStrategy());
+	Assert::same($container->getService('entityListenerResolver'), $entityManager->getConfiguration()->getEntityListenerResolver());
 });
 
 // Configuration (statement)
