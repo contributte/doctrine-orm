@@ -3,6 +3,7 @@
 namespace Nettrine\ORM\DI\Pass;
 
 use Doctrine\Common\EventSubscriber;
+use Error;
 use Nette\DI\Definitions\ServiceDefinition;
 use Nettrine\ORM\Events\ContainerEventManager;
 use ReflectionClass;
@@ -31,9 +32,20 @@ class EventPass extends AbstractPass
 			$serviceClass = (string) $serviceDef->getType();
 			$rc = new ReflectionClass($serviceClass);
 
-			/** @var EventSubscriber $subscriber */
-			$subscriber = $rc->newInstanceWithoutConstructor();
-			$events = $subscriber->getSubscribedEvents();
+			try {
+				/** @var EventSubscriber $subscriber */
+				$subscriber = $rc->newInstanceWithoutConstructor();
+				$events = $subscriber->getSubscribedEvents();
+			} catch (Error) {
+				$events = [];
+			}
+
+			if ($events === []) {
+				// Events are not known without the real service (interface, abstract class, events set in constructor)
+				$eventManagerDef->addSetup('addEventSubscriber', ['@' . $serviceName]);
+
+				continue;
+			}
 
 			$eventManagerDef->addSetup('?->addEventListener(?, ?)', ['@self', $events, $serviceName]);
 		}
