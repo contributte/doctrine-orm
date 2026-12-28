@@ -12,6 +12,7 @@ use Doctrine\ORM\Proxy\ProxyFactory;
 use Doctrine\ORM\Tools\ResolveTargetEntityListener;
 use Doctrine\Persistence\Mapping\Driver\MappingDriverChain;
 use Nette\DI\CompilerExtension;
+use Nette\DI\Definitions\ServiceDefinition;
 use Nette\DI\Definitions\Statement;
 use Nette\DI\Helpers;
 use Nettrine\DBAL\DI\Helpers\SmartStatement;
@@ -25,6 +26,9 @@ use Nettrine\ORM\Exception\LogicalException;
 class ManagerPass extends AbstractPass
 {
 
+	/** @var array<string, string> */
+	private array $resolveTargetEntities = [];
+
 	public function __construct(
 		CompilerExtension $extension,
 		private bool $debugMode
@@ -36,6 +40,7 @@ class ManagerPass extends AbstractPass
 	public function loadPassConfiguration(): void
 	{
 		$config = $this->getConfig();
+		$this->resolveTargetEntities = [];
 
 		// Configure managers
 		foreach ($config->managers as $managerName => $managerConfig) {
@@ -258,11 +263,22 @@ class ManagerPass extends AbstractPass
 
 		// TargetResolvers
 		if ($managerConfig->resolveTargetEntities !== []) {
-			$resolver = $builder->addDefinition($this->prefix('targetEntityResolver'))
-				->setType(ResolveTargetEntityListener::class)
-				->setAutowired(false);
+			// Resolver is shared, because all managers use the same event manager
+			if (!$builder->hasDefinition($this->prefix('targetEntityResolver'))) {
+				$builder->addDefinition($this->prefix('targetEntityResolver'))
+					->setType(ResolveTargetEntityListener::class)
+					->setAutowired(false);
+			}
+
+			$resolver = $builder->getDefinition($this->prefix('targetEntityResolver'));
+			assert($resolver instanceof ServiceDefinition);
 
 			foreach ($managerConfig->resolveTargetEntities as $name => $implementation) {
+				if (($this->resolveTargetEntities[$name] ?? $implementation) !== $implementation) {
+					throw new LogicalException(sprintf('Target entity "%s" is already resolved to "%s" by another manager.', $name, $this->resolveTargetEntities[$name]));
+				}
+
+				$this->resolveTargetEntities[$name] = $implementation;
 				$resolver->addSetup('addResolveTargetEntity', [$name, $implementation, []]);
 			}
 		}

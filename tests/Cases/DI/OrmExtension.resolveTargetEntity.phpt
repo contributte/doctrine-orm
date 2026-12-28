@@ -1,5 +1,7 @@
 <?php declare(strict_types = 1);
 
+namespace Tests\Cases\DI;
+
 use Contributte\Tester\Toolkit;
 use Contributte\Tester\Utils\ContainerBuilder;
 use Contributte\Tester\Utils\Neonkit;
@@ -40,7 +42,7 @@ Toolkit::test(function (): void {
 						default:
 							connection: default
 							resolveTargetEntities:
-								Tests\Mocks\DummyIdentity: Tests\Mocks\DummyEntity
+								Tests\Mocks\DummyIdentity: Tests\Mocks\Entity\DummyEntity
 							mapping:
 								App:
 									type: attributes
@@ -55,5 +57,35 @@ Toolkit::test(function (): void {
 	$entityManager = $container->getService('nettrine.orm.managers.default.entityManager');
 
 	$cm = $entityManager->getClassMetadata(DummyIdentity::class);
-	Assert::equal($cm->name, DummyEntity::class);
+	Assert::same(DummyEntity::class, $cm->getName());
+});
+
+// Resolver is not registered without resolveTargetEntities
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(function (Compiler $compiler): void {
+			$compiler->addExtension('nettrine.dbal', new DbalExtension());
+			$compiler->addExtension('nettrine.orm', new OrmExtension());
+			$compiler->addConfig([
+				'parameters' => [
+					'tempDir' => Tests::TEMP_PATH,
+				],
+			]);
+			$compiler->addConfig(Neonkit::load(
+				<<<'NEON'
+				nettrine.dbal:
+					connections:
+						default:
+							driver: pdo_sqlite
+							path: ":memory:"
+				nettrine.orm:
+					managers:
+						default:
+							connection: default
+				NEON
+			));
+		})
+		->build();
+
+	Assert::false($container->hasService('nettrine.orm.targetEntityResolver'));
 });
